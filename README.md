@@ -1,0 +1,264 @@
+# Sandboxed dev container for Python + uv + Claude Code
+
+`setup_devcontainer.py` generates a VS Code dev container for this repository:
+a pinned Python image, a [uv](https://docs.astral.sh/uv/)-managed environment,
+and the Claude Code CLI, all running in a container rather than on your
+machine. You describe what you want in `devcontainer_config.toml`; the script
+renders the files that the Dev Containers extension actually reads.
+
+The config is the source of truth. Everything under `.devcontainer/` is
+generated and safe to delete and re-create.
+
+---
+
+## Requirements
+
+On your own machine, not in the container:
+
+- **Docker** — Docker Desktop on macOS/Windows, Docker Engine on Linux
+- **VS Code** with the **Dev Containers** extension (`ms-vscode-remote.remote-containers`)
+- **Python 3.11 or newer** to run the generator (it uses `tomllib`)
+
+Nothing else. Python, `uv`, Node, and the `claude` CLI are all installed
+inside the container.
+
+---
+
+## Quick start
+
+```bash
+python setup_devcontainer.py init        # writes devcontainer_config.toml
+$EDITOR devcontainer_config.toml         # adjust to taste
+python setup_devcontainer.py generate    # renders the dev container
+```
+
+Then in VS Code: open this folder, and when prompted click **Reopen in
+Container** (or run **Dev Containers: Reopen in Container** from the Command
+Palette). The first build takes a few minutes.
+
+Once it finishes, open a terminal with ``Ctrl+` `` and run:
+
+```bash
+claude
+```
+
+Follow the browser sign-in. If the browser completes but the terminal never
+returns, copy the code shown in the browser and paste it at the prompt.
+
+---
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `init` | Write a default `devcontainer_config.toml`. Won't overwrite an existing one without `--force`. |
+| `generate` | Render `.devcontainer/` and `pyproject.toml` from the config. |
+| `generate --force` | Overwrite generated files. Use this after every config change. |
+| `generate --dry-run` | Show what would change without writing anything. |
+| `--repo PATH` | Operate on a different repository root (default: current directory). |
+| `--config PATH` | Read the config from somewhere other than the repo root. |
+
+`generate` is idempotent — re-running it with no config changes reports
+`unchanged` and touches nothing.
+
+---
+
+## What gets generated
+
+```
+.devcontainer/
+  devcontainer.json   # image build, features, mounts, environment
+  Dockerfile          # base image, uv, apt packages, volume ownership
+  setup.sh            # postCreateCommand: ownership fixes, uv sync, your hooks
+pyproject.toml        # only if absent (or with --force)
+```
+
+Commit all of these. They are what makes the environment reproducible for
+anyone else who clones the repo, and `uv.lock` (created on the first
+`uv sync`) should be committed too.
+
+---
+
+## Configuring it
+
+Everything below lives in `devcontainer_config.toml`. After any change, run
+`python setup_devcontainer.py generate --force` and then **Dev Containers:
+Rebuild Container**.
+
+### `[project]`
+
+| Key | Meaning |
+| --- | --- |
+| `name` | Container name shown in VS Code. |
+| `python_version` | Selects `mcr.microsoft.com/devcontainers/python:<version>` and sets `requires-python`. |
+| `platform` | Force an architecture, e.g. `"linux/amd64"`. Leave empty to build natively. |
+
+Set `platform` only if the toolchain genuinely requires it — a conda lock file
+pinned to `linux-64`, or a dependency with no `aarch64` wheels. On Apple
+Silicon it means every build and every process runs under emulation, which is
+substantially slower. If you do set it, turn on **Use Rosetta for x86/amd64
+emulation** in Docker Desktop's settings.
+
+### `[python]`
+
+| Key | Meaning |
+| --- | --- |
+| `packages` | Runtime dependencies → `[project.dependencies]` in `pyproject.toml`. |
+| `dev_packages` | Tooling → `[dependency-groups].dev`. Installed by `uv sync`, not by consumers. |
+| `venv_path` | Where uv builds the environment. Default `/opt/venv`. |
+| `uv_version` | Tag from `ghcr.io/astral-sh/uv`. Pin it (e.g. `"0.9.3"`) for a fully reproducible image. |
+
+The default package list is the geopandas stack. Those wheels bundle GEOS,
+PROJ and GDAL, so no system packages are needed for them.
+
+**Once `pyproject.toml` exists, it wins.** `generate` will not overwrite it,
+so from that point on edit dependencies in `pyproject.toml` (or with
+`uv add`), not in this config. The `packages` list only seeds the initial
+file.
+
+### `[system]`
+
+`apt_packages` is a list of Debian packages installed into the image. Empty by
+default. Add entries here when a wheel isn't enough — `gdal-bin` for
+`ogr2ogr` and friends, `libpq-dev` to build `psycopg` from source, and so on.
+
+### `[claude]`
+
+| Key | Meaning |
+| --- | --- |
+| `enabled` | Install the Claude Code CLI and its VS Code extension. |
+| `persist_config` | Keep the login and settings in a named volume across rebuilds. |
+
+With `persist_config = false` you will re-authenticate after every rebuild.
+
+### `[[mounts]]`
+
+Repeat the block for each host directory you want visible in the container:
+
+```toml
+[[mounts]]
+source = "~/Documents/project-data"
+target = "/data"
+readonly = true
+```
+
+`source` is a path on your machine; a leading `~/` is translated to
+`${localEnv:HOME}/` so the config stays portable across machines. `target` is
+an absolute path in the container. `readonly` defaults to `true` — leave it
+that way for reference data, since Claude Code can write to anything mounted
+read-write.
+
+`generate` warns if a source path doesn't exist yet. That's a warning, not an
+error; the mount will fail at container start if it's still missing.
+
+### `[container]`
+
+| Key | Meaning |
+| --- | --- |
+| `post_create` | Shell commands appended to `setup.sh`, run once after the container is created. |
+| `vscode_extensions` | Extensions installed inside the container. |
+| `features` | Extra dev container features as `"feature-id" = { options }`. |
+
+`node`, `git`, and `claude-code` features are added automatically — don't list
+them again.
+
+---
+
+## How the repository is mounted
+
+The Dev Containers extension bind-mounts the folder you opened to
+`/workspaces/<repo-name>`. This is a bind mount, not a copy: the `.git`
+directory inside the container **is** the one on your machine. Edits appear
+instantly in `git status` on the host, and commits made in either place are
+visible from the other.
+
+Two implications:
+
+- Git operations run inside the container are real. A `git reset --hard` there
+  rewrites your actual working copy. The container isolates the rest of your
+  filesystem, not this repository — if you want Claude Code working somewhere
+  disposable, create a branch.
+- Credentials are forwarded, not mounted. VS Code shares your git credential
+  helper and ssh-agent into the container, so `git push` works without copying
+  `~/.ssh` in. Don't mount secrets as `[[mounts]]`.
+
+The environment at `venv_path` and Claude's config at `~/.claude` live in
+named Docker volumes with no host path, so neither can leak into `git status`.
+
+---
+
+## Accessing files outside the repository
+
+Inside the container, use the integrated terminal — `code /opt/venv/pyvenv.cfg`
+opens any container path in the current window, and **File → Add Folder to
+Workspace** browses the container filesystem while you're connected.
+
+Files on your own machine that aren't under this repository are genuinely
+absent from the container until you add a `[[mounts]]` entry and rebuild.
+
+---
+
+## Troubleshooting
+
+**`Failed to install Node.js and npm` during the build.**
+Debian ships `nodejs` and `npm` as separate packages, so the Claude Code
+feature's own fallback install can fail. The generated config already declares
+the `node:1` feature ahead of it; if you see this, you're probably using a
+hand-edited `devcontainer.json`. Regenerate.
+
+**`pull access denied for vsc-...-features` when the container starts.**
+The image was built for one architecture and run with `--platform` set to
+another. `runArgs` alone doesn't reach the feature-layer build. Setting
+`platform` in the config emits the pin in all three required places; if you
+added `--platform` by hand, remove it and use the config key instead.
+
+**`Failed to retrieve auth status after login`.**
+Login succeeded but the credentials couldn't be written. Usually the
+`~/.claude` volume is owned by the wrong user. Check inside the container:
+
+```bash
+ls -ld "$CLAUDE_CONFIG_DIR" && touch "$CLAUDE_CONFIG_DIR/.probe"
+```
+
+`setup.sh` repairs this automatically on create, so a rebuild normally clears
+it. If the volume is stale from an earlier configuration, delete it:
+
+```bash
+docker volume ls | grep claude-code-config
+docker volume rm <name>
+```
+
+Running `claude` in the terminal instead of the extension panel gives a more
+specific error; `claude /status` shows whether a token was actually stored.
+
+**`detected dubious ownership in repository`.**
+A side effect of the extension remapping the container user's UID. Fix it once
+per rebuild by adding this to `post_create`:
+
+```toml
+post_create = ['git config --global --add safe.directory "$(pwd)"']
+```
+
+`post_create` entries are shell, so use `$(pwd)` — `setup.sh` runs with the
+workspace folder as its working directory. Dev container variables like
+`${containerWorkspaceFolder}` are only substituted inside `devcontainer.json`
+and expand to nothing here.
+
+**Dependency changes aren't showing up.**
+`uv sync` runs on container *create*, not on every start. After editing
+`pyproject.toml`, run `uv sync` in the terminal — no rebuild needed.
+
+**Mount or feature changes aren't taking effect.**
+Those require **Dev Containers: Rebuild Container**, not just a window reload.
+If a build seems to be replaying a stale layer, use **Rebuild Container
+Without Cache**.
+
+---
+
+## A note on sandboxing
+
+The container is a real boundary, but not an absolute one. Claude Code can
+modify anything in the bind-mounted workspace — which is your actual working
+copy — and reach anything the container's network allows. Mount data
+read-only where you can, use repository-scoped tokens rather than long-lived
+credentials, and keep an eye on what it does.
