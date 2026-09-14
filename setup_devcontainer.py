@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Modified by Claude Code
 """Generate a sandboxed dev container for a Python repo using uv and Claude Code.
 
 Standard library only (requires Python 3.11+ for tomllib).
@@ -85,7 +86,8 @@ packages = [
 ]
 
 # Written to [dependency-groups].dev -- installed by `uv sync`, not by
-# consumers of the package.
+# consumers of the package. ipykernel is here so the venv at venv_path shows
+# up as a Jupyter kernel automatically -- see the README section on notebooks.
 dev_packages = ["ipykernel", "pytest", "ruff"]
 
 # Where uv builds the environment. Kept off the bind-mounted workspace so it
@@ -131,8 +133,9 @@ rules = [
 post_create = []
 
 # Extensions installed inside the container. The Claude Code extension is
-# added by its feature, so it does not need to be listed here.
-vscode_extensions = ["ms-python.python", "charliermarsh.ruff"]
+# added by its feature, so it does not need to be listed here. The Jupyter
+# extension is included by default so .ipynb files work out of the box.
+vscode_extensions = ["ms-python.python", "charliermarsh.ruff", "ms-toolsai.jupyter"]
 
 # Extra dev container features: "feature-id" = {{ option = value }}.
 # node, git and claude-code are added automatically.

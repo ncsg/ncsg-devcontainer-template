@@ -238,6 +238,34 @@ list them again.
 
 ---
 
+<!-- Section added by Claude Code -->
+## Notebooks
+
+Jupyter notebooks work out of the box — no extra setup. The default config
+installs the **Jupyter** VS Code extension (`ms-toolsai.jupyter`) and adds
+`ipykernel` to `dev_packages`, so the `uv`-managed environment at
+`venv_path` is ready to use as a kernel as soon as the container builds.
+
+Open or create a `.ipynb` file and click **Select Kernel** in the top
+right. VS Code usually suggests the right one automatically, since it's the
+same interpreter set as `python.defaultInterpreterPath`; if not, pick it
+manually under **Python Environments** — it's the one at `venv_path`
+(`/opt/venv/bin/python` by default).
+
+Packages a notebook needs are managed the same way as anywhere else in the
+project — `uv add` them (see
+[Dependencies: no rebuild](#dependencies-no-rebuild)). There's no separate
+kernel to install or update: the kernel *is* the project's environment, so
+a fresh `import` works right after `uv sync` finishes, no restart needed
+beyond VS Code's own **Restart Kernel** if the notebook process already had
+the old package cached.
+
+If `ipykernel` stops showing up as a kernel option, check that it's still
+listed in `dev_packages` (it ships there by default and only disappears if
+you remove it) and that you've run `uv sync` since the last change.
+
+---
+
 ## Updating an existing container
 
 Two different things change over the life of a project, and they take
