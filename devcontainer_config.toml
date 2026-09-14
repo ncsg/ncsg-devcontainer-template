@@ -59,6 +59,13 @@ enabled = true
 # Persist the login and settings in a named volume across rebuilds.
 persist_config = true
 
+# Project rules written to CLAUDE.md as a bullet list. Only used the first
+# time CLAUDE.md is generated (or with --force) -- after that it's yours to
+# edit directly and `generate` will not touch it.
+rules = [
+  "Always include a comment indicating that the file was generated or modified by Claude Code at the top or relevant section of any file you modify or create.",
+]
+
 # ---------------------------------------------------------------------------
 # Read-only data mounts. Repeat the [[mounts]] block for each directory.
 # "source" is a path on your machine; a leading "~/" becomes ${localEnv:HOME}/

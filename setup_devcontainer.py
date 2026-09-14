@@ -16,6 +16,7 @@ Generated layout
     .devcontainer/Dockerfile
     .devcontainer/setup.sh
     pyproject.toml            (only if absent, or with --force)
+    CLAUDE.md                 (only if absent, or with --force)
 
 Re-running `generate --force` after editing the config is the supported
 workflow; the generated files are disposable, the config is the source of
@@ -107,6 +108,13 @@ enabled = true
 
 # Persist the login and settings in a named volume across rebuilds.
 persist_config = true
+
+# Project rules written to CLAUDE.md as a bullet list. Only used the first
+# time CLAUDE.md is generated (or with --force) -- after that it's yours to
+# edit directly and `generate` will not touch it.
+rules = [
+  "Always include a comment indicating that the file was generated or modified by Claude Code at the top or relevant section of any file you modify or create.",
+]
 
 # ---------------------------------------------------------------------------
 # Read-only data mounts. Repeat the [[mounts]] block for each directory.
@@ -408,6 +416,25 @@ package = false
 """
 
 
+def render_claude_md(config: dict) -> str:
+    project = config.get("project", {})
+    claude = config.get("claude", {})
+    name = project.get("name") or "this project"
+    rules = [str(r) for r in claude.get("rules", [])]
+
+    lines = [
+        f"# {name}",
+        "",
+        "Global rules for Claude Code in this project. Edit freely -- this file is",
+        "yours; re-running `generate` will not overwrite it unless you pass --force.",
+    ]
+    if rules:
+        lines.append("")
+        lines += [f"- {rule}" for rule in rules]
+    lines.append("")
+    return "\n".join(lines)
+
+
 # --------------------------------------------------------------------------
 # file writing
 # --------------------------------------------------------------------------
@@ -496,6 +523,16 @@ def cmd_generate(args: argparse.Namespace) -> int:
             write(
                 repo / "pyproject.toml",
                 render_pyproject(config),
+                force=args.force,
+                dry_run=args.dry_run,
+                skip_if_exists=True,
+            ),
+        ),
+        (
+            repo / "CLAUDE.md",
+            write(
+                repo / "CLAUDE.md",
+                render_claude_md(config),
                 force=args.force,
                 dry_run=args.dry_run,
                 skip_if_exists=True,

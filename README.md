@@ -52,7 +52,7 @@ returns, copy the code shown in the browser and paste it at the prompt.
 | Command | What it does |
 | --- | --- |
 | `init` | Write a default `devcontainer_config.toml`. Won't overwrite an existing one without `--force`. |
-| `generate` | Render `.devcontainer/` and `pyproject.toml` from the config. |
+| `generate` | Render `.devcontainer/`, `pyproject.toml`, and `CLAUDE.md` from the config. |
 | `generate --force` | Overwrite generated files. Use this after every config change. |
 | `generate --dry-run` | Report what differs without writing anything. Combine with `--force` to see exactly which files would be rewritten. |
 | `--repo PATH` | Operate on a different repository root (default: current directory). |
@@ -70,7 +70,8 @@ returns, copy the code shown in the browser and paste it at the prompt.
   devcontainer.json   # image build, features, mounts, environment
   Dockerfile          # base image, uv, apt packages, volume ownership
   setup.sh            # postCreateCommand: ownership fixes, uv sync, your hooks
-pyproject.toml        # only if absent (or with --force)
+pyproject.toml         # only if absent (or with --force)
+CLAUDE.md              # only if absent (or with --force) -- global rules for Claude Code
 ```
 
 Commit all of these. They are what makes the environment reproducible for
@@ -128,8 +129,35 @@ default. Add entries here when a wheel isn't enough — `gdal-bin` for
 | --- | --- |
 | `enabled` | Install the Claude Code CLI and its VS Code extension. |
 | `persist_config` | Keep the login and settings in a named volume across rebuilds. |
+| `rules` | Bullet list written to `CLAUDE.md` -- global rules for Claude Code in this project. |
 
 With `persist_config = false` you will re-authenticate after every rebuild.
+See below for what `rules` does and how `CLAUDE.md` is kept in sync with it.
+
+### `[claude]` rules and `CLAUDE.md`
+
+`CLAUDE.md`, generated once at the repo root, is what Claude Code reads
+automatically at the start of every session — project-wide instructions that
+apply no matter what you type. Use it for anything you'd otherwise have to
+repeat in every prompt: coding conventions, things to avoid, steps required
+after finishing a task, and so on.
+
+To add a rule for a brand-new project, list it in `devcontainer_config.toml`
+before the first `generate`:
+
+```toml
+[claude]
+rules = [
+  "Always include a comment indicating that the file was generated or modified by Claude Code at the top or relevant section of any file you modify or create.",
+  "Run `ruff check` before considering a Python change done.",
+]
+```
+
+Each entry becomes a bullet in `CLAUDE.md`. Same rule as `pyproject.toml`:
+**once `CLAUDE.md` exists, it wins.** `generate` will not touch it again
+without `--force` (and `--force` would discard any edits you've made), so
+`rules` only seeds the initial file — after that, edit `CLAUDE.md` directly.
+It's plain markdown; headings, code fences, and more bullets are all fine.
 
 ### `[[mounts]]`
 
@@ -189,6 +217,22 @@ regenerating and nothing needs rebuilding. Commit both `pyproject.toml` and
 Restart the Python language server (**Python: Restart Language Server**) if
 VS Code doesn't pick up new imports right away.
 
+### Rules: no rebuild
+
+Once `CLAUDE.md` exists it is the source of truth for rules, the same way
+`pyproject.toml` is for packages. Edit it directly:
+
+```bash
+$EDITOR CLAUDE.md    # add, remove, or reword a bullet
+```
+
+Rules take effect the next time you start a `claude` session — no
+`generate`, no rebuild. `CLAUDE.md` is a plain file read from the repo, not
+something baked into the container image. `devcontainer_config.toml`'s
+`claude.rules` only matters before `CLAUDE.md` exists (or after `--force`);
+after that, editing it has no effect until you regenerate with `--force`,
+which would also discard any manual edits.
+
 ### Everything else: edit, regenerate, rebuild
 
 Anything that shapes the container itself lives in
@@ -227,6 +271,7 @@ git diff .devcontainer/                           # review, then rebuild
 | `container.post_create` | regenerate → rebuild, or run `bash .devcontainer/setup.sh` to apply now |
 | `python.venv_path`, `claude.persist_config` | regenerate → rebuild (creates a new volume; see below) |
 | `python.packages` / `dev_packages` | no effect once `pyproject.toml` exists — use `uv add` instead |
+| `claude.rules` | no effect once `CLAUDE.md` exists — edit `CLAUDE.md` directly, no rebuild needed |
 
 `post_create` deserves a note: `setup.sh` runs on container *create*, not on
 every start. Running it by hand is equivalent and much faster than a rebuild
