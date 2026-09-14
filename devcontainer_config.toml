@@ -8,7 +8,7 @@
 
 [project]
 # Container name shown in VS Code. Defaults to the repo directory name.
-name = "sample"
+name = "ncsg-devcontainer-template"
 
 # Python version. Selects mcr.microsoft.com/devcontainers/python:<version>
 # and sets requires-python in pyproject.toml.

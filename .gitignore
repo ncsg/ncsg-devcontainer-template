@@ -32,8 +32,3 @@ htmlcov/
 # OS cruft
 .DS_Store
 Thumbs.db
-
-# This template's own local dev container config. devcontainer_config.example.toml
-# is the committed reference; your working copy (from `init`) is personal to
-# your checkout, so it's ignored here rather than tracked.
-devcontainer_config.toml
