@@ -1,0 +1,83 @@
+# ---------------------------------------------------------------------------
+# devcontainer_config.toml
+#
+# Edit this file, then re-run:
+#     python setup_devcontainer.py generate --force
+# and use "Dev Containers: Rebuild Container" in VS Code.
+# ---------------------------------------------------------------------------
+
+[project]
+# Container name shown in VS Code. Defaults to the repo directory name.
+name = "sample"
+
+# Python version. Selects mcr.microsoft.com/devcontainers/python:<version>
+# and sets requires-python in pyproject.toml.
+python_version = "3.13"
+
+# Force an architecture, e.g. "linux/amd64" for an x86_64-only toolchain.
+# Leave empty to build natively -- much faster on Apple Silicon. When set,
+# the platform is pinned on both the build and the run, which is required:
+# runArgs alone does not reach the feature-layer build.
+platform = ""
+
+[python]
+# Runtime dependencies, written to [project.dependencies] in pyproject.toml.
+# The geopandas stack ships manylinux wheels with GEOS, PROJ and GDAL bundled,
+# so no system packages are needed for it.
+packages = [
+  "geopandas>=1.0",
+  "pyogrio",
+  "pyarrow",
+  "shapely",
+  "pyproj",
+  "pandas",
+  "matplotlib",
+]
+
+# Written to [dependency-groups].dev -- installed by `uv sync`, not by
+# consumers of the package.
+dev_packages = ["ipykernel", "pytest", "ruff"]
+
+# Where uv builds the environment. Kept off the bind-mounted workspace so it
+# survives rebuilds in a named volume and never collides with a .venv built
+# on the host (which would be the wrong platform).
+venv_path = "/opt/venv"
+
+# uv version pulled from ghcr.io/astral-sh/uv. Pin it ("0.9.3") for a fully
+# reproducible image; "latest" tracks releases.
+uv_version = "latest"
+
+[system]
+# Debian packages installed into the image. Empty by default. Add entries
+# like "gdal-bin" or "libpq-dev" only if wheels are not enough.
+apt_packages = []
+
+[claude]
+# Install the Claude Code CLI and the VS Code extension.
+enabled = true
+
+# Persist the login and settings in a named volume across rebuilds.
+persist_config = true
+
+# ---------------------------------------------------------------------------
+# Read-only data mounts. Repeat the [[mounts]] block for each directory.
+# "source" is a path on your machine; a leading "~/" becomes ${localEnv:HOME}/
+# so the config stays portable across machines.
+# ---------------------------------------------------------------------------
+# [[mounts]]
+# source = "~/Documents/project-data"
+# target = "/data"
+# readonly = true
+
+[container]
+# Shell commands appended to .devcontainer/setup.sh (run once, after create).
+post_create = []
+
+# Extensions installed inside the container. The Claude Code extension is
+# added by its feature, so it does not need to be listed here.
+vscode_extensions = ["ms-python.python", "charliermarsh.ruff"]
+
+# Extra dev container features: "feature-id" = { option = value }.
+# node, git and claude-code are added automatically.
+[container.features]
+# "ghcr.io/devcontainers/features/rust:1" = {}
