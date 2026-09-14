@@ -54,7 +54,7 @@ returns, copy the code shown in the browser and paste it at the prompt.
 | `init` | Write a default `devcontainer_config.toml`. Won't overwrite an existing one without `--force`. |
 | `generate` | Render `.devcontainer/` and `pyproject.toml` from the config. |
 | `generate --force` | Overwrite generated files. Use this after every config change. |
-| `generate --dry-run` | Show what would change without writing anything. |
+| `generate --dry-run` | Report what differs without writing anything. Combine with `--force` to see exactly which files would be rewritten. |
 | `--repo PATH` | Operate on a different repository root (default: current directory). |
 | `--config PATH` | Read the config from somewhere other than the repo root. |
 
@@ -161,6 +161,131 @@ error; the mount will fail at container start if it's still missing.
 
 `node`, `git`, and `claude-code` features are added automatically — don't list
 them again.
+
+---
+
+## Updating an existing container
+
+Two different things change over the life of a project, and they take
+different paths.
+
+### Dependencies: no rebuild
+
+Once `pyproject.toml` exists it is the source of truth for packages, and uv
+manages it directly. Inside the container:
+
+```bash
+uv add geoalchemy2                # adds to pyproject.toml, updates uv.lock, installs
+uv add --dev pytest-cov           # dev dependency group
+uv remove matplotlib
+uv sync                           # after editing pyproject.toml by hand
+uv lock --upgrade                 # refresh pinned versions within your constraints
+```
+
+These take effect immediately in the running container. Nothing needs
+regenerating and nothing needs rebuilding. Commit both `pyproject.toml` and
+`uv.lock`.
+
+Restart the Python language server (**Python: Restart Language Server**) if
+VS Code doesn't pick up new imports right away.
+
+### Everything else: edit, regenerate, rebuild
+
+Anything that shapes the container itself lives in
+`devcontainer_config.toml`. The cycle is always the same three steps:
+
+```bash
+$EDITOR devcontainer_config.toml
+python setup_devcontainer.py generate --force
+```
+
+then **Dev Containers: Rebuild Container** from the Command Palette.
+
+Skipping the regenerate step is the usual mistake — the extension reads
+`.devcontainer/`, never the TOML file, so an un-regenerated config change has
+no effect at all. And editing `.devcontainer/` directly works until the next
+`generate --force` silently discards it.
+
+Before rebuilding, it's worth seeing what actually changed:
+
+```bash
+python setup_devcontainer.py generate --dry-run   # what would change
+python setup_devcontainer.py generate --force
+git diff .devcontainer/                           # review, then rebuild
+```
+
+### What each kind of change needs
+
+| Change | How to apply |
+| --- | --- |
+| Add or remove a package | `uv add` / `uv remove` in the container |
+| New `[[mounts]]` entry, or changing a mount's path or `readonly` | regenerate → rebuild |
+| `system.apt_packages` | regenerate → rebuild |
+| `project.python_version` | regenerate → **also edit `requires-python` in `pyproject.toml`** → rebuild |
+| `project.platform` | regenerate → **Rebuild Without Cache** |
+| `container.features`, `vscode_extensions` | regenerate → rebuild |
+| `container.post_create` | regenerate → rebuild, or run `bash .devcontainer/setup.sh` to apply now |
+| `python.venv_path`, `claude.persist_config` | regenerate → rebuild (creates a new volume; see below) |
+| `python.packages` / `dev_packages` | no effect once `pyproject.toml` exists — use `uv add` instead |
+
+`post_create` deserves a note: `setup.sh` runs on container *create*, not on
+every start. Running it by hand is equivalent and much faster than a rebuild
+while you're iterating on it.
+
+### Adding a data mount
+
+A worked example, since this is the most common config change:
+
+```toml
+[[mounts]]
+source = "~/Documents/parcels-2026"
+target = "/data/parcels"
+readonly = true
+```
+
+Then regenerate and rebuild. Verify inside the container:
+
+```bash
+ls /data/parcels
+touch /data/parcels/probe    # should fail with "Read-only file system"
+```
+
+If the container fails to start with `bind source path does not exist`, the
+host path in the config is wrong or the directory hasn't been created yet.
+The extension mounts with `--mount type=bind`, which errors on a missing
+source rather than creating it, so this surfaces at container start rather
+than as a silently empty directory. `generate` also warns at render time when
+a source doesn't exist. Check the expanded path in
+`.devcontainer/devcontainer.json` — `~/` becomes `${localEnv:HOME}/`, which
+is resolved from the environment VS Code was launched with.
+
+### Volumes left behind
+
+Changing `venv_path`, or turning `persist_config` off and on, points the
+container at a different volume. The old one keeps taking up disk and, if you
+switch back, still holds stale contents. To see and clear them:
+
+```bash
+docker volume ls | grep -E 'uv-venv|claude-code-config'
+docker volume rm <name>
+```
+
+Removing the venv volume is always safe — `uv sync` rebuilds it on the next
+create. Removing the Claude config volume means signing in again.
+
+Note that volume names are derived from `${devcontainerId}`, which is
+computed from the dev container configuration. Some config changes therefore
+produce a new ID and a fresh, empty volume — if you find yourself
+re-authenticating with Claude after a rebuild, this is why, and it's expected
+rather than a fault.
+
+### When someone else changes the config
+
+`.devcontainer/` is committed, so a teammate pulling your changes does not
+need to run the generator at all — they just rebuild. Running
+`generate --force` after a pull should be a no-op; if it reports `updated`,
+someone edited `.devcontainer/` by hand or forgot to regenerate, and the diff
+will show which.
 
 ---
 
