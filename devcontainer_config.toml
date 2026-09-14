@@ -1,6 +1,5 @@
 # ---------------------------------------------------------------------------
 # devcontainer_config.toml
-# Modified by Claude Code
 #
 # Edit this file, then re-run:
 #     python setup_devcontainer.py generate --force
