@@ -1,0 +1,26 @@
+[project]
+name = "ncsg-devcontainer-template"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "geopandas>=1.0",
+    "pyogrio",
+    "pyarrow",
+    "shapely",
+    "pyproj",
+    "pandas",
+    "matplotlib",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel",
+    "pytest",
+    "ruff",
+]
+
+[tool.uv]
+# Treat the repo as a plain workspace, not an installable package. Remove this
+# (and add a [build-system]) if you want `import ncsg_devcontainer_template` to
+# resolve from an installed distribution.
+package = false
