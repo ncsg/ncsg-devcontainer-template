@@ -43,11 +43,14 @@ locally — all of that gets installed *inside* the container automatically.
 
 ## Quick start
 
-This repository is a **template**, not something you work in directly. You
-copy one file out of it — `setup_devcontainer.py` — into the project you
-actually want to set up, and run it from there.
+This repository is a **template**, not something you work in directly.
 
-1. **Copy the script into your project.** Copy and paste using your file explorer, or on the command line from your project's root folder:
+You
+copy **one file** out of it — `setup_devcontainer.py` — into the project you want to set up, then run it from there.
+
+*All other files in this repository are examples to demonstrate the product of running this setup script. You don't need to copy them.*
+
+1. **Copy `setup_devcontainer.py` into your project.** Copy and paste it using your file explorer, or copy it on the command line from your project's root folder:
 
    ```bash
    cp /path/to/ncsg-devcontainer-template/setup_devcontainer.py .
