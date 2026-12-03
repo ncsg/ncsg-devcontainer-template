@@ -88,6 +88,10 @@ copy **one file** out of it — `setup_devcontainer.py` — into the project you
    never returns, copy the code shown in the browser and paste it at the
    prompt.
 
+5. **(Optional) Connect to Hold My Lid.** If you use the Hold My Lid app on
+   your Mac to see when Claude Code is working, see [Hold My
+   Lid](#hold-my-lid) below to wire up this container.
+
 ---
 
 ## Commands
@@ -263,6 +267,152 @@ the old package cached.
 If `ipykernel` stops showing up as a kernel option, check that it's still
 listed in `dev_packages` (it ships there by default and only disappears if
 you remove it) and that you've run `uv sync` since the last change.
+
+---
+
+<!-- Section added by Claude Code -->
+## Hold My Lid
+
+Lets the Hold My Lid app on your Mac see when Claude Code is working
+inside this container. Tested with Docker Desktop for Mac; other Docker
+setups may not provide `host.docker.internal`.
+
+**How it works:** Claude Code hooks run a small script in the container,
+which posts to the app on your Mac. It sends the event, state, session ID,
+folder and terminal name. It never sends prompts or tool output.
+
+This is a one-time, per-container setup step, not something
+`devcontainer_config.toml` / `generate` manages, since it only touches
+`~/.claude/settings.json` and a `holdmylid` folder alongside it. If
+`claude.persist_config` is `true`, that folder lives on the same volume as
+your login and survives rebuilds; otherwise repeat the setup after each
+rebuild, same as signing in again.
+
+### Before you start
+
+- On the Mac, turn on Claude Code in Hold My Lid, and keep the app running.
+- The container needs `bash`, `curl` and `jq`. On Debian or Ubuntu:
+  `sudo apt-get update && sudo apt-get install -y curl jq`
+- Run everything in the container as the user who runs Claude Code.
+- For the setup to survive rebuilds, that user's Claude folder (`~/.claude`,
+  or `$CLAUDE_CONFIG_DIR` if set) must be on a volume -- i.e.
+  `claude.persist_config = true` in `devcontainer_config.toml`. Otherwise,
+  repeat the setup after each rebuild.
+
+### 1. Install the hooks (in the container)
+
+Paste this whole block into a bash terminal, or ask Claude Code in that
+container to run it. It is safe to run again, and keeps your other
+settings and hooks.
+
+```bash
+bash <<'INSTALL'
+set -euo pipefail
+for tool in curl jq; do
+  command -v "$tool" >/dev/null || { echo "Install $tool first." >&2; exit 1; }
+done
+CONFIG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+DIR="$CONFIG/holdmylid"
+SETTINGS="$CONFIG/settings.json"
+mkdir -p "$DIR"
+chmod 700 "$DIR"
+
+cat > "$DIR/cc-event-hook.sh" <<'HOOK'
+#!/bin/bash
+# Container version of Hold My Lid's cc-event-hook.sh: tells the app on the
+# Mac whether Claude is working. Sends only event, state, session ID and
+# folder; never prompts or tool output. Needs env.sh (the app's port and
+# token), copied here by the owner.
+EVENT="${1:-Unknown}"
+ENV_FILE="$(dirname "$0")/env.sh"
+INPUT=$(cat 2>/dev/null || true)
+[ -f "$ENV_FILE" ] && . "$ENV_FILE"
+if [ -z "${HOLDMYLID_HOOK_TEST:-}" ]; then
+  [ -n "${HOLDMYLID_PORT:-}" ] && [ -n "${HOLDMYLID_TOKEN:-}" ] || exit 0
+fi
+
+case "$EVENT" in
+  UserPromptSubmit|PreToolUse|PostToolUse|PostToolUseFailure|SubagentStart|SubagentStop) STATE="Working" ;;
+  Notification) STATE="Waiting" ;;
+  *) STATE="Idle" ;;
+esac
+
+# pid 0: a container process ID means nothing on the Mac.
+PAYLOAD=$(printf '%s' "$INPUT" | jq -c --arg e "$EVENT" --arg s "$STATE" --arg t "${TERM_PROGRAM:-}" \
+  '{agent:"claude-code", session_id:(.session_id // "container"), state:$s, event:$e, pid:0, cwd:(.cwd // ""), terminal:$t}' 2>/dev/null) || exit 0
+[ -n "$PAYLOAD" ] || exit 0
+[ -n "${HOLDMYLID_HOOK_TEST:-}" ] && { printf '%s' "$PAYLOAD"; exit 0; }
+
+post() {
+  # The token goes in through stdin so it doesn't show in the process list.
+  printf 'header = "X-Holdmylid-Token: %s"\n' "$HOLDMYLID_TOKEN" |
+    curl -sS --noproxy '*' --connect-timeout 0.25 --max-time 1 -o /dev/null -K - \
+      -H "Content-Type: application/json" -H "Host: 127.0.0.1:$1" \
+      -d "$PAYLOAD" "http://host.docker.internal:$1/event" >/dev/null 2>&1
+}
+post "$HOLDMYLID_PORT" || { [ "$HOLDMYLID_PORT" != 7824 ] && post 7824; }
+exit 0
+HOOK
+chmod 700 "$DIR/cc-event-hook.sh"
+
+[ -s "$SETTINGS" ] || echo '{}' > "$SETTINGS"
+cp -p "$SETTINGS" "$DIR/settings.backup.$(date +%Y%m%d_%H%M%S).json"
+NEW="$(mktemp "$DIR/new.XXXXXX")"
+trap 'rm -f "$NEW"' EXIT
+jq --arg script "$DIR/cc-event-hook.sh" '
+  reduce ("Notification","PostToolUse","PostToolUseFailure","PreToolUse",
+          "SessionEnd","SessionStart","Stop","SubagentStart","SubagentStop",
+          "UserPromptSubmit") as $e (.;
+    .hooks[$e] = (
+      [(.hooks[$e] // [])[]
+        | .hooks |= map(select((.command // "") | contains("holdmylid/") and contains("cc-event-hook.sh") | not))
+        | select(.hooks | length > 0)]
+      + [{hooks: [{type: "command", command: ("\"" + $script + "\" " + $e), timeout: 5}]}]))
+' "$SETTINGS" > "$NEW"
+cat "$NEW" > "$SETTINGS"
+
+CODE="$(curl -sS --noproxy '*' --max-time 3 -o /dev/null -w '%{http_code}' \
+  http://host.docker.internal:7824/ 2>/dev/null || true)"
+case "$CODE" in
+  ""|000) echo "Warning: no answer from Hold My Lid on port 7824 (its usual port)." ;;
+  *) echo "Something on the Mac answers on port 7824." ;;
+esac
+echo "Installed. Now run this on your Mac:"
+echo
+echo "docker exec -i -u $(id -un) $(hostname) sh -c 'umask 077; cat > \"$DIR/env.sh\"' < ~/.config/holdmylid/env.sh"
+INSTALL
+```
+
+### 2. Copy the app's token (on the Mac)
+
+Run the `docker exec` command the installer printed, in Terminal on the
+Mac. It copies the app's port and token (its password) without showing
+them. If it says there is no such container, find the right name with
+`docker ps` and put it in place of the ID.
+
+The token is then readable by programs running as that user in the
+container, including Claude. Don't commit it or paste it into a chat.
+
+### 3. Test it
+
+Quit Claude sessions on the Mac. Start a **new** Claude session in the
+container and ask for something that takes a minute. Hold My Lid should
+show Claude Code as working, then idle.
+
+### If it doesn't work
+
+| Problem | Try |
+|---|---|
+| Nothing shows up | Check that `env.sh` is in the `holdmylid` folder, then start a new Claude session. |
+| The installer warns about port 7824 | Check that the app is running. If `env.sh` sets another port, the hook uses that one first. |
+| It worked, then stopped | The app may have changed its token or port. Repeat step 2. |
+| It stopped after a rebuild | If `holdmylid` is gone, repeat steps 1 and 2. |
+
+### Remove it
+
+Delete the entries containing `holdmylid/cc-event-hook.sh` from
+`settings.json` in the Claude folder first, then delete the `holdmylid`
+folder there.
 
 ---
 
