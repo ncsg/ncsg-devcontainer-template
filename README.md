@@ -96,7 +96,7 @@ copy **one file** out of it — `setup_devcontainer.py` — into the project you
 
 ## Commands
 
-Use `init` once at the beginning or your project, then `generate` whenever you change
+Use `init` once at the beginning of your project, then `generate` whenever you change
 the config. The rest are there for when you need them.
 
 | Command | What it does |
@@ -662,6 +662,11 @@ need to run the generator at all — they just rebuild. Running
 someone edited `.devcontainer/` by hand or forgot to regenerate, and the
 diff will show which.
 
+<!-- Typos fixed and License section added by Claude Code -->
 # AI Attribution
 
-This repository was built substantially by Claude Code with high-level architecture, prompting, and selective line-level editing by Chester Harvey. The sandboxed evironment this template facilitates was intended to pose minimial security risk to data in read-only mounted directories and local machines on which it is running. Code in this repository, however, has not been rigorously reviewed for security risks and should be used with reasonable caution.
+This repository was built substantially by Claude Code with high-level architecture, prompting, and selective line-level editing by Chester Harvey. The sandboxed environment this template facilitates was intended to pose minimal security risk to data in read-only mounted directories and local machines on which it is running. Code in this repository, however, has not been rigorously reviewed for security risks and should be used with reasonable caution.
+
+# License
+
+Released under the [MIT License](LICENSE).
